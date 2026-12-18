@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台股日資料庫：yfinance 抓資料、SQLite 建檔</title>
+<meta name="description" content="用 yfinance 下載台積電與加權指數日資料，以 pandas 清理後存進有主鍵、外鍵與檢查條件的 SQLite 資料庫。">
+<style>
+:root{
+  color-scheme: light;
+  --page:#eef1ef; --paper:#ffffff; --ink:#1d2422; --ink-2:#55605c; --rule:#d3d9d6; --rule-2:#e6eae8;
+  --code-bg:#f4f6f5; --stop:#b3122a; --stop-bg:#fbeef0; --pass:#1d6f47;
+  --series-1:#257de0; --series-2:#f47230; --grid:#e3e7e5; --focus:#257de0;
+  --serif:"Songti TC","Noto Serif TC","Source Han Serif TC","PMingLiU",serif;
+  --sans:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+  --mono:"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    color-scheme: dark;
+    --page:#141716; --paper:#1c201f; --ink:#e8ecea; --ink-2:#a3ada9; --rule:#353b39; --rule-2:#2a2f2d;
+    --code-bg:#232826; --stop:#f0707e; --stop-bg:#3a2226; --pass:#5ccf91;
+    --series-1:#338ced; --series-2:#e76624; --grid:#2c3230; --focus:#6aabf1;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.75 var(--sans);font-feature-settings:"palt" 0}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:2px}
+.sheet{max-width:960px;margin:0 auto;padding:56px 28px 72px}
+.measure{max-width:40em}
+
+/* 開頭 */
+header{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px 40px;align-items:end;padding-bottom:28px;border-bottom:2px solid var(--ink)}
+.course{margin:0 0 14px;color:var(--ink-2);font-size:.9rem}
+h1{margin:0;font:600 clamp(2rem,5.2vw,3.25rem)/1.18 var(--serif);letter-spacing:.02em}
+.lede{margin:18px 0 0;font-size:1.06rem;max-width:34em}
+.links{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.gh{display:inline-flex;align-items:center;gap:10px;padding:11px 18px;border:1.5px solid var(--ink);border-radius:6px;text-decoration:none;font-weight:600;background:var(--paper)}
+.gh:hover{background:var(--ink);color:var(--paper)}
+.gh svg{width:20px;height:20px;fill:currentColor}
+.gh[aria-disabled="true"]{border-style:dashed;color:var(--ink-2);pointer-events:none}
+.stack{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px;max-width:260px}
+.stack li{font-size:.82rem;padding:2px 9px;border:1px solid var(--rule);border-radius:99px;color:var(--ink-2);background:var(--paper)}
+
+/* 資料概況 */
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;border-bottom:1px solid var(--rule)}
+.facts div{padding:18px 16px 18px 0}
+.facts div+div{padding-left:16px;border-left:1px solid var(--rule)}
+.facts dt{font-size:.85rem;color:var(--ink-2)}
+.facts dd{margin:2px 0 0;font:600 1.15rem/1.4 var(--sans)}
+
+section{margin-top:64px}
+h2{margin:0 0 6px;font:600 1.6rem/1.35 var(--serif);letter-spacing:.02em}
+.sub{margin:0 0 22px;color:var(--ink-2)}
+h3{margin:0;font-size:1.05rem;line-height:1.5}
+p{margin:0 0 12px}
+code{overflow-wrap:anywhere;font-family:var(--mono);font-size:.88em;background:var(--code-bg);padding:1px 5px;border-radius:3px}
+pre{margin:12px 0 0;padding:14px 16px;background:var(--code-bg);border-radius:6px;overflow-x:auto;font:13px/1.65 var(--mono);tab-size:4}
+pre code{background:none;padding:0;font-size:inherit}
+.k{color:var(--series-1);font-weight:600}
+.c{color:var(--ink-2)}
+
+/* 圖表 */
+.figure{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:22px 22px 14px}
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{font-family:var(--sans);fill:var(--ink-2);font-size:12px}
+.chart .end{fill:var(--ink);font-size:13px;font-weight:600}
+.tip{position:absolute;top:0;left:0;pointer-events:none;background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:8px 11px;font-size:.84rem;line-height:1.55;box-shadow:0 4px 14px rgba(0,0,0,.12);white-space:nowrap;opacity:0}
+.tip b{display:block;font-weight:600;margin-bottom:2px}
+.tip .row{display:flex;align-items:center;gap:7px}
+.tip i{width:12px;height:2px;border-radius:1px;display:inline-block}
+.note{margin:10px 0 0;font-size:.85rem;color:var(--ink-2)}
+details{margin-top:10px}
+summary{cursor:pointer;font-size:.9rem;color:var(--ink-2);width:max-content}
+table{border-collapse:collapse;width:100%;font-size:.88rem;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;border-bottom:1px solid var(--rule-2);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--ink-2)}
+.tablewrap{overflow-x:auto;margin-top:8px}
+
+/* 流程 */
+.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps>li{counter-increment:s;display:grid;grid-template-columns:3.2rem minmax(0,1fr);gap:0 14px;padding:20px 0;border-top:1px solid var(--rule)}
+.steps>li:last-child{border-bottom:1px solid var(--rule)}
+.steps>li::before{content:counter(s);font:600 1.9rem/1 var(--serif);color:var(--ink-2);padding-top:2px}
+.steps p{margin:6px 0 0}
+.steps .tools{margin-top:6px;font-size:.85rem;color:var(--ink-2)}
+
+/* 資料表設計 */
+.schema{display:grid;grid-template-columns:minmax(0,1fr) 88px minmax(0,1.25fr);align-items:start}
+.tbl{background:var(--paper);border:1.5px solid var(--ink);border-radius:6px;overflow:hidden}
+.tbl h3{padding:9px 14px;border-bottom:1.5px solid var(--ink);font-family:var(--mono);font-size:.95rem;display:flex;justify-content:space-between;gap:10px}
+.tbl h3 span{font-family:var(--sans);font-weight:400;color:var(--ink-2);font-size:.82rem}
+.tbl ul{list-style:none;margin:0;padding:6px 0}
+.tbl li{display:grid;grid-template-columns:4.4rem minmax(0,1fr) auto;gap:8px;padding:4px 14px;font-size:.88rem;align-items:baseline}
+.tbl .n{font-family:var(--mono)}
+.tbl .t{color:var(--ink-2);font-size:.8rem;font-family:var(--mono)}
+.tbl .key{white-space:nowrap;font-size:.72rem;font-weight:600;color:var(--ink-2)}
+.tbl li.pk .key{color:var(--series-1)}
+.tbl li.fk .key{color:var(--series-2)}
+.link{position:relative;height:100%;min-height:120px}
+.link svg{position:absolute;top:52px;left:0;width:100%;height:40px;overflow:visible}
+.link line{stroke:var(--ink);stroke-width:1.5}
+.link span{position:absolute;top:96px;left:0;right:0;text-align:center;font-size:.75rem;line-height:1.4;color:var(--ink-2)}
+.rules{margin:22px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 32px}
+.rules li{padding-left:14px;border-left:2px solid var(--rule)}
+.rules b{display:block}
+
+/* 擋下錯誤資料 */
+.ledger{background:var(--paper);border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.attempt{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4px 28px;padding:18px 22px;border-top:1px solid var(--rule-2);align-items:start}
+.attempt:first-child{border-top:0}
+.attempt .try{font-size:.9rem}
+.attempt .why{display:block;color:var(--ink-2);font-size:.85rem;margin-bottom:6px}
+.attempt .sql{font:12.5px/1.6 var(--mono);text-decoration:line-through;text-decoration-color:var(--stop);text-decoration-thickness:1.5px;word-break:break-all}
+.stamp{justify-self:start;display:inline-block;transform:rotate(-2.5deg);border:2px solid var(--stop);color:var(--stop);background:var(--stop-bg);border-radius:4px;padding:6px 12px;font-size:.84rem;line-height:1.5}
+.stamp b{display:block;font-size:1rem;letter-spacing:.08em}
+.stamp code{background:none;padding:0;color:inherit;font-size:.78rem}
+.after{margin:14px 0 0;color:var(--ink-2);font-size:.92rem}
+
+/* 索引 */
+.plans{display:grid;gap:10px}
+.plan{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 24px;padding:14px 0;border-top:1px solid var(--rule)}
+.plan:last-child{border-bottom:1px solid var(--rule)}
+.plan .q{font:12.5px/1.6 var(--mono);word-break:break-all}
+.plan .r{font:12.5px/1.6 var(--mono)}
+.plan .r b{color:var(--pass)}
+.plan.scan .r b{color:var(--stop)}
+.plan .m{display:block;font-family:var(--sans);font-size:.85rem;color:var(--ink-2);margin-top:2px}
+
+/* 自己解決的問題 */
+.fix{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:20px}
+.fix h3{margin-bottom:6px}
+
+footer{margin-top:72px;padding-top:20px;border-top:2px solid var(--ink);display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;color:var(--ink-2);font-size:.88rem}
+
+@media (max-width:760px){
+  .sheet{padding:36px 18px 56px}
+  header{grid-template-columns:minmax(0,1fr)}
+  .stack{max-width:none}
+  .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .facts div:nth-child(3){border-left:0;padding-left:0}
+  .facts div:nth-child(n+3){border-top:1px solid var(--rule)}
+  .schema{grid-template-columns:minmax(0,1fr)}
+  .link{min-height:64px}
+  .link svg{top:8px;left:50%;width:2px;height:48px}
+  .link span{top:14px;left:calc(50% + 14px);right:auto;text-align:left}
+  .rules,.fix,.attempt,.plan{grid-template-columns:minmax(0,1fr)}
+  .figure{padding:16px 12px 10px}
+}
+@media print{
+  body{background:#fff}
+  .gh{border-color:#000}
+  details{display:none}
+}
+</style>
+</head>
+<body>
+<main class="sheet">
+
+<header>
+  <div>
+    <p class="course">東吳大學研究所「金融大數據」課程實作，2026 年秋季</p>
+    <h1>台股日資料庫<br>從 yfinance 抓資料到 SQLite 建檔</h1>
+    <p class="lede">用 Python 下載台積電與台灣加權指數的每日股價，清理後存進一個有主鍵、外鍵和檢查條件的 SQLite 資料庫。錯誤資料寫不進去，重跑程式也不會產生重複資料。</p>
+  </div>
+  <div class="links">
+    <a class="gh" id="github" href="#" target="_blank" rel="noopener">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>在 GitHub 看程式碼</span>
+    </a>
+    <ul class="stack" aria-label="使用的工具">
+      <li>Python</li><li>yfinance</li><li>pandas</li><li>SQLite</li><li>SQL</li><li>SQLAlchemy</li>
+    </ul>
+  </div>
+</header>
+
+<dl class="facts">
+  <div><dt>標的</dt><dd>台積電、加權指數</dd></div>
+  <div><dt>資料期間</dt><dd>2025/2/3–12/31</dd></div>
+  <div><dt>每日股價</dt><dd>455 筆</dd></div>
+  <div><dt>資料庫物件</dt><dd>2 表、1 檢視、1 索引</dd></div>
+</dl>
+
+<section aria-labelledby="h-chart">
+  <h2 id="h-chart">資料庫裡的 2025 年</h2>
+  <p class="sub measure">以 2025 年 2 月 3 日為 100 換算，兩條線可以放在同一個刻度比較。到年底，台積電漲了 47.2%，加權指數漲了 27.6%。</p>
+  <div class="figure">
+    <div class="chart" id="chart"><div class="tip" id="tip" role="status" aria-live="polite"></div></div>
+    <p class="note">資料來源：yfinance（Yahoo Finance）還原權息收盤價，從本專案的 <code>daily_prices</code> 表查出。台積電少一天（2025-08-01），圖上該日只顯示加權指數。</p>
+    <details>
+      <summary>看每月月底收盤價</summary>
+      <div class="tablewrap"><table id="monthly"><thead><tr><th>月份</th><th>台積電收盤</th><th>台積電換算</th><th>加權指數收盤</th><th>加權指數換算</th></tr></thead><tbody></tbody></table></div>
+    </details>
+  </div>
+</section>
+
+<section aria-labelledby="h-steps">
+  <h2 id="h-steps">做法</h2>
+  <p class="sub measure">一支 Python 程式從頭跑到尾，分成七個步驟。</p>
+  <ol class="steps">
+    <li><div>
+      <h3>下載股價</h3>
+      <p>用 yfinance 下載 2020 年到 2025 年的日資料，價格採還原權息後的數字，除權息不會讓走勢出現斷層。</p>
+      <p class="tools"><code>yf.download(auto_adjust=True)</code></p>
+    </div></li>
+    <li><div>
+      <h3>清理資料</h3>
+      <p>代號統一轉大寫，避免 <code>2330.tw</code> 和 <code>2330.TW</code> 被當成兩檔；日期轉成 YYYY-MM-DD 文字，價格取到小數兩位；沒有收盤價的列刪掉，成交量缺值保留成 NULL。</p>
+      <p class="tools">pandas</p>
+    </div></li>
+    <li><div>
+      <h3>設計資料表</h3>
+      <p>拆成「標的主檔」和「每日股價」兩張表，股價表只存代號，需要中文名稱時再用 JOIN 接起來。主鍵、外鍵和檢查條件都寫在建表語法裡，由資料庫自己把關。</p>
+      <p class="tools">SQLite DDL，詳見下方「資料表設計」</p>
+    </div></li>
+    <li><div>
+      <h3>寫入資料庫</h3>
+      <p>用參數化查詢寫入，同一檔同一天的資料已經存在時改成更新。程式重跑幾次，資料都不會重複。</p>
+<pre><code><span class="k">INSERT INTO</span> daily_prices (ticker, trade_date, open, high, low, close, volume)
+<span class="k">VALUES</span> (?, ?, ?, ?, ?, ?, ?)
+<span class="k">ON CONFLICT</span> (ticker, trade_date) <span class="k">DO UPDATE SET</span>
+    open = excluded.open, high = excluded.high, low = excluded.low,
+    close = excluded.close, volume = excluded.volume</code></pre>
+    </div></li>
+    <li><div>
+      <h3>查詢與維護</h3>
+      <p>練習 WHERE、GROUP BY、子查詢和 JOIN，並把常用的 JOIN 存成 <code>v_prices</code> 檢視表。刪除資料前先用 <code>COUNT(*)</code> 確認筆數，最後只保留 2025 年 2 月以後的資料。</p>
+      <p class="tools">SQL、pandas.read_sql_query</p>
+    </div></li>
+    <li><div>
+      <h3>建立索引</h3>
+      <p>為交易日建立索引，再用 <code>EXPLAIN QUERY PLAN</code> 確認查詢真的有用到它，詳見下方「索引」。</p>
+    </div></li>
+    <li><div>
+      <h3>用唯讀模式檢查資料庫</h3>
+      <p>模擬隔天重新打開程式，用 SQLAlchemy 以唯讀模式列出所有表、欄位、主鍵和外鍵。就算不小心下了寫入指令，也會被擋下。</p>
+      <p class="tools"><code>create_engine("sqlite:///file:…?mode=ro&amp;uri=true")</code>、<code>inspect()</code></p>
+    </div></li>
+  </ol>
+</section>
+
+<section aria-labelledby="h-schema">
+  <h2 id="h-schema">資料表設計</h2>
+  <p class="sub measure">每日股價表的每一列，都必須對應到主檔裡存在的代號。</p>
+  <div class="schema">
+    <div class="tbl">
+      <h3>tickers<span>標的主檔</span></h3>
+      <ul>
+        <li class="pk"><span class="key">主鍵</span><span class="n">ticker</span><span class="t">TEXT</span></li>
+        <li><span class="key"></span><span class="n">name</span><span class="t">TEXT</span></li>
+        <li><span class="key">檢查</span><span class="n">asset_type</span><span class="t">TEXT</span></li>
+        <li><span class="key"></span><span class="n">exchange</span><span class="t">TEXT</span></li>
+        <li><span class="key"></span><span class="n">currency</span><span class="t">預設 TWD</span></li>
+      </ul>
+    </div>
+    <div class="link" aria-hidden="true">
+      <svg viewBox="0 0 88 40" preserveAspectRatio="none"><line x1="0" y1="20" x2="88" y2="20"/><line x1="0" y1="12" x2="0" y2="28"/><line x1="72" y1="20" x2="88" y2="10"/><line x1="72" y1="20" x2="88" y2="30"/></svg>
+      <span>一檔對多天</span>
+    </div>
+    <div class="tbl">
+      <h3>daily_prices<span>每日股價</span></h3>
+      <ul>
+        <li class="pk fk"><span class="key">主鍵 外鍵</span><span class="n">ticker</span><span class="t">TEXT</span></li>
+        <li class="pk"><span class="key">主鍵 檢查</span><span class="n">trade_date</span><span class="t">TEXT</span></li>
+        <li><span class="key"></span><span class="n">open / high / low</span><span class="t">REAL</span></li>
+        <li><span class="key"></span><span class="n">close</span><span class="t">REAL 必填</span></li>
+        <li><span class="key"></span><span class="n">volume</span><span class="t">INTEGER</span></li>
+      </ul>
+    </div>
+  </div>
+  <ul class="rules">
+    <li><b>複合主鍵 (ticker, trade_date)</b>同一檔股票同一天只能有一筆。</li>
+    <li><b>外鍵連動更新與刪除</b>主檔改代號或刪除時，股價表跟著改或刪，不會留下孤兒資料。</li>
+    <li><b>日期檢查</b><code>CHECK (date(trade_date) IS trade_date)</code>，只收 YYYY-MM-DD。</li>
+    <li><b>類型檢查</b>資產類型只能是 INDEX、STOCK 或 ETF；股價表用 <code>WITHOUT ROWID</code> 直接依主鍵存放。</li>
+  </ul>
+</section>
+
+<section aria-labelledby="h-reject">
+  <h2 id="h-reject">資料庫擋下的錯誤資料</h2>
+  <p class="sub measure">程式裡放了四個一定會失敗的操作，用來確認資料庫真的會擋下。下面是執行時 SQLite 回傳的訊息。</p>
+  <div class="ledger">
+    <div class="attempt">
+      <div class="try"><span class="why">代號不在主檔裡</span><div class="sql">INSERT INTO daily_prices (ticker, trade_date, close) VALUES ('9999.TW', '2025-01-02', 100)</div></div>
+      <div class="stamp"><b>拒絕</b><code>FOREIGN KEY constraint failed</code></div>
+    </div>
+    <div class="attempt">
+      <div class="try"><span class="why">日期用斜線，格式不對</span><div class="sql">INSERT INTO daily_prices (ticker, trade_date, close) VALUES ('2330.TW', '2026/01/03', 100)</div></div>
+      <div class="stamp"><b>拒絕</b><code>CHECK constraint failed: date(trade_date) IS trade_date</code></div>
+    </div>
+    <div class="attempt">
+      <div class="try"><span class="why">把既有股價改成不存在的代號</span><div class="sql">UPDATE daily_prices SET ticker = '9999.TW' WHERE ticker = '2330.TW' AND trade_date = (SELECT MIN(trade_date) FROM daily_prices WHERE ticker = '2330.TW')</div></div>
+      <div class="stamp"><b>拒絕</b><code>FOREIGN KEY constraint failed</code></div>
+    </div>
+    <div class="attempt">
+      <div class="try"><span class="why">用唯讀連線建立新表</span><div class="sql">CREATE TABLE ro_test (x INTEGER)</div></div>
+      <div class="stamp"><b>拒絕</b><code>attempt to write a readonly database</code></div>
+    </div>
+  </div>
+  <p class="after measure">反過來，把主檔的 <code>2330.TW</code> 改成 <code>TSMC</code> 時，股價表裡 227 筆資料的代號會自動跟著改，這就是外鍵的連動更新。</p>
+</section>
+
+<section aria-labelledby="h-index">
+  <h2 id="h-index">索引</h2>
+  <p class="sub measure">同樣是查某一天的股價，有沒有用到索引，SQLite 的執行方式不同。</p>
+  <div class="plans">
+    <div class="plan">
+      <div class="q">WHERE trade_date = '2025-06-12'</div>
+      <div class="r"><b>SEARCH</b> daily_prices USING INDEX idx_prices_date<span class="m">用日期索引直接找到那一天</span></div>
+    </div>
+    <div class="plan scan">
+      <div class="q">WHERE +trade_date = '2025-06-12'</div>
+      <div class="r"><b>SCAN</b> daily_prices<span class="m">欄位前加 +，結果相同但用不到索引，只能逐列掃描</span></div>
+    </div>
+    <div class="plan">
+      <div class="q">WHERE ticker = '2330.TW' AND trade_date BETWEEN '2025-06-01' AND '2025-06-30'</div>
+      <div class="r"><b>SEARCH</b> daily_prices USING PRIMARY KEY<span class="m">先給代號再給日期範圍，複合主鍵就派得上用場</span></div>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="h-fix">
+  <h2 id="h-fix">課堂範例之外，我自己修正的地方</h2>
+  <div class="fix">
+    <div>
+      <h3>外鍵規則讀不出來</h3>
+      <p>用 SQLAlchemy 的 <code>get_foreign_keys()</code> 檢查時，讀不到 <code>ON UPDATE CASCADE</code> 和 <code>ON DELETE CASCADE</code>。我發現它是解析建表文字，建表語法裡有中文註解就會漏掉。</p>
+      <p>改用 SQLite 原生的 <code>PRAGMA foreign_key_list</code>，直接讀資料庫內部紀錄，兩條連動規則都正確列出。</p>
+    </div>
+    <div>
+      <h3>連線沒有確實關閉</h3>
+      <p>示範寫入用 <code>contextlib.closing</code> 包住連線，搭配 <code>with conn:</code>。區塊結束時自動提交並關閉，中途出錯也不會讓資料庫檔案一直被占用。</p>
+<pre><code><span class="k">with</span> closing(sqlite3.connect(demo_db)) <span class="k">as</span> conn:
+    <span class="k">with</span> conn:
+        stock_df.to_sql(<span class="c">"raw_prices"</span>, conn,
+                if_exists=<span class="c">"replace"</span>, index=<span class="k">False</span>)</code></pre>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <span>程式語言：Python 3；資料庫：SQLite</span>
+  <a href="#" id="github-foot" target="_blank" rel="noopener">GitHub 原始碼</a>
+</footer>
+</main>
+
+<script>
+// ===== 只要改這一行：填入你的 GitHub 專案網址 =====
+const GITHUB_URL = "https://github.com/jeremy93tnt-crypto/tw-stock-sqlite";
+
+for (const id of ["github", "github-foot"]) {
+  const a = document.getElementById(id);
+  if (GITHUB_URL.startsWith("https://github.com/")) a.href = GITHUB_URL;
+  else { a.removeAttribute("href"); a.setAttribute("aria-disabled", "true"); a.title = "尚未填入 GitHub 網址"; }
+}
+
+const DATA = [["2025-02-03",1043.51,22694.71],["2025-02-04",1067.89,22793.96],["2025-02-05",1082.52,23161.58],["2025-02-06",1087.4,23316.6],["2025-02-07",1097.15,23478.27],["2025-02-10",1077.65,23252.14],["2025-02-11",1082.52,23384.05],["2025-02-12",1072.77,23289.75],["2025-02-13",1063.02,23399.41],["2025-02-14",1033.76,23152.61],["2025-02-17",1058.14,23505.33],["2025-02-18",1072.77,23666.11],["2025-02-19",1063.02,23604.08],["2025-02-20",1053.27,23487.46],["2025-02-21",1067.89,23730.25],["2025-02-24",1048.39,23565.31],["2025-02-25",1028.89,23285.72],["2025-02-26",1033.76,23402.55],["2025-02-27",1014.26,23053.18],["2025-03-03",994.75,22756.25],["2025-03-04",975.25,22596.88],["2025-03-05",994.75,22871.9],["2025-03-06",980.12,22715.43],["2025-03-07",980.12,22576.07],["2025-03-10",973.3,22459.15],["2025-03-11",946.96,22071.09],["2025-03-12",963.54,22278.36],["2025-03-13",941.11,21961.68],["2025-03-14",935.26,21968.05],["2025-03-17",945.99,22118.63],["2025-03-18",951.38,22271.67],["2025-03-19",932.76,21960.83],["2025-03-20",965.1,22377.26],["2025-03-21",952.36,22209.1],["2025-03-24",952.36,22106.64],["2025-03-25",969.99,22273.19],["2025-03-26",960.2,22260.29],["2025-03-27",938.64,21951.76],["2025-03-28",932.76,21602.89],["2025-03-31",891.61,20695.9],["2025-04-01",924.92,21280.17],["2025-04-02",922.96,21298.22],["2025-04-07",830.86,19232.35],["2025-04-08",799.51,18459.95],["2025-04-09",769.14,17391.76],["2025-04-10",845.56,19000.03],["2025-04-11",871.04,19528.77],["2025-04-14",847.52,19513.09],["2025-04-15",859.28,19857.67],["2025-04-16",837.72,19468.0],["2025-04-17",829.88,19338.73],["2025-04-18",832.82,19395.03],["2025-04-21",818.13,19106.2],["2025-04-22",799.51,18793.43],["2025-04-23",855.36,19639.14],["2025-04-24",846.54,19478.81],["2025-04-25",870.06,19872.73],["2025-04-28",878.87,20034.41],["2025-04-29",883.77,20232.63],["2025-04-30",889.65,20235.03],["2025-05-02",930.8,20787.64],["2025-05-05",919.04,20532.99],["2025-05-06",901.41,20522.59],["2025-05-07",909.25,20546.49],["2025-05-08",899.45,20543.4],["2025-05-09",929.82,20915.04],["2025-05-12",937.66,21129.54],["2025-05-13",949.42,21330.14],["2025-05-14",978.81,21782.87],["2025-05-15",972.93,21730.25],["2025-05-16",977.83,21843.69],["2025-05-19",964.12,21523.83],["2025-05-20",958.24,21526.03],["2025-05-21",969.99,21803.91],["2025-05-22",962.16,21670.96],["2025-05-23",964.12,21652.24],["2025-05-26",956.28,21536.57],["2025-05-27",945.5,21336.54],["2025-05-28",947.46,21357.72],["2025-05-29",947.46,21347.3],["2025-06-02",926.88,21002.71],["2025-06-03",930.8,21126.93],["2025-06-04",969.99,21618.09],["2025-06-05",977.83,21674.43],["2025-06-06",974.89,21660.66],["2025-06-09",984.69,21790.29],["2025-06-10",1023.88,22242.14],["2025-06-11",1043.48,22470.1],["2025-06-12",1028.23,22287.82],["2025-06-13",1013.47,22072.95],["2025-06-16",1008.55,22049.9],["2025-06-17",1028.23,22211.59],["2025-06-18",1038.07,22356.73],["2025-06-19",1018.39,22003.5],["2025-06-20",1038.07,22045.74],["2025-06-23",1003.63,21732.02],["2025-06-24",1033.15,22188.76],["2025-06-25",1052.83,22430.61],["2025-06-26",1057.75,22492.34],["2025-06-27",1062.67,22580.08],["2025-06-30",1042.99,22256.02],["2025-07-01",1067.59,22553.72],["2025-07-02",1067.59,22577.74],["2025-07-03",1072.5,22712.97],["2025-07-04",1067.59,22547.5],["2025-07-07",1062.67,22428.72],["2025-07-08",1062.67,22362.27],["2025-07-09",1072.5,22527.01],["2025-07-10",1082.34,22693.25],["2025-07-11",1082.34,22751.03],["2025-07-14",1077.42,22614.97],["2025-07-15",1092.18,22835.94],["2025-07-16",1111.86,23042.9],["2025-07-17",1111.86,23113.28],["2025-07-18",1136.46,23383.13],["2025-07-21",1131.54,23340.56],["2025-07-22",1111.86,22987.92],["2025-07-23",1126.62,23318.67],["2025-07-24",1126.62,23373.73],["2025-07-25",1126.62,23364.38],["2025-07-28",1126.62,23412.98],["2025-07-29",1116.78,23201.52],["2025-07-30",1136.46,23461.72],["2025-07-31",1141.38,23542.52],["2025-08-01",null,23434.38],["2025-08-04",1116.78,23378.94],["2025-08-05",1131.54,23660.59],["2025-08-06",1106.94,23447.36],["2025-08-07",1161.06,24003.77],["2025-08-08",1156.14,24021.26],["2025-08-11",1161.06,24135.5],["2025-08-12",1161.06,24158.36],["2025-08-13",1180.74,24370.02],["2025-08-14",1156.14,24238.1],["2025-08-15",1161.06,24334.48],["2025-08-18",1161.06,24482.52],["2025-08-19",1165.98,24353.5],["2025-08-20",1116.78,23625.44],["2025-08-21",1131.54,23962.13],["2025-08-22",1116.78,23764.47],["2025-08-25",1151.22,24277.38],["2025-08-26",1156.14,24305.1],["2025-08-27",1170.9,24519.9],["2025-08-28",1141.38,24236.45],["2025-08-29",1141.38,24233.1],["2025-09-01",1146.3,24071.73],["2025-09-02",1141.38,24016.78],["2025-09-03",1141.38,24100.3],["2025-09-04",1141.38,24179.85],["2025-09-05",1161.06,24494.58],["2025-09-08",1161.06,24547.38],["2025-09-09",1180.74,24855.18],["2025-09-10",1205.34,25192.59],["2025-09-11",1220.1,25215.71],["2025-09-12",1239.78,25474.64],["2025-09-15",1234.86,25357.16],["2025-09-16",1264.49,25629.64],["2025-09-17",1249.67,25438.25],["2025-09-18",1269.43,25769.36],["2025-09-19",1249.67,25578.37],["2025-09-22",1279.31,25880.6],["2025-09-23",1323.77,26247.37],["2025-09-24",1323.77,26196.73],["2025-09-25",1304.01,26023.85],["2025-09-26",1284.25,25580.32],["2025-09-30",1289.19,25820.54],["2025-10-01",1308.95,25982.91],["2025-10-02",1348.46,26378.39],["2025-10-03",1383.04,26761.06],["2025-10-07",1417.62,27211.95],["2025-10-08",1397.86,27063.68],["2025-10-09",1422.55,27301.92],["2025-10-13",1397.86,26923.42],["2025-10-14",1407.74,26793.15],["2025-10-15",1447.25,27275.71],["2025-10-16",1467.01,27647.87],["2025-10-17",1432.43,27302.37],["2025-10-20",1462.07,27688.63],["2025-10-21",1462.07,27752.41],["2025-10-22",1442.31,27648.91],["2025-10-23",1432.43,27532.26],["2025-10-27",1462.07,27993.63],["2025-10-28",1457.13,27949.11],["2025-10-29",1486.77,28294.74],["2025-10-30",1486.77,28287.53],["2025-10-31",1481.83,28233.35],["2025-11-03",1491.71,28334.59],["2025-11-04",1486.77,28116.56],["2025-11-05",1442.31,27717.06],["2025-11-06",1447.25,27899.45],["2025-11-07",1442.31,27651.41],["2025-11-10",1457.13,27869.51],["2025-11-11",1447.25,27784.95],["2025-11-12",1457.13,27947.09],["2025-11-13",1442.31,27903.56],["2025-11-14",1412.68,27397.5],["2025-11-17",1427.49,27447.31],["2025-11-18",1387.98,26756.12],["2025-11-19",1378.1,26580.12],["2025-11-20",1437.37,27426.36],["2025-11-21",1368.22,26434.94],["2025-11-24",1358.34,26504.24],["2025-11-25",1397.86,26912.17],["2025-11-26",1422.55,27409.54],["2025-11-27",1417.62,27554.53],["2025-11-28",1422.55,27626.48],["2025-12-01",1392.92,27342.53],["2025-12-02",1412.68,27564.27],["2025-12-03",1432.43,27793.04],["2025-12-04",1427.49,27795.71],["2025-12-05",1442.31,27980.89],["2025-12-08",1476.89,28303.78],["2025-12-09",1462.07,28182.6],["2025-12-10",1486.77,28400.73],["2025-12-11",1457.03,28024.75],["2025-12-12",1466.94,28198.02],["2025-12-15",1437.21,27866.94],["2025-12-16",1422.34,27536.66],["2025-12-17",1417.38,27525.17],["2025-12-18",1417.38,27468.53],["2025-12-19",1417.38,27696.35],["2025-12-22",1452.08,28149.64],["2025-12-23",1476.86,28310.47],["2025-12-24",1481.81,28371.98],["2025-12-26",1496.68,28556.02],["2025-12-29",1516.5,28810.89],["2025-12-30",1506.59,28707.13],["2025-12-31",1536.33,28963.6]];   // [日期, 台積電收盤, 加權指數收盤]，取自 data/04-stock_data.db
+
+(function () {
+  const rows = DATA.map(([d, a, b]) => ({ d, a, b }));
+  const a0 = rows.find(r => r.a != null).a, b0 = rows[0].b;
+  rows.forEach(r => { r.ai = r.a == null ? null : r.a / a0 * 100; r.bi = r.b / b0 * 100; });
+  const fmt = (n, k = 2) => n.toLocaleString("zh-TW", { minimumFractionDigits: k, maximumFractionDigits: k });
+
+  // 每月月底表格
+  const tb = document.querySelector("#monthly tbody");
+  const byMonth = {};
+  rows.forEach(r => { const m = r.d.slice(0, 7); if (r.a != null) byMonth[m] = r; });
+  Object.entries(byMonth).forEach(([m, r]) => {
+    const tr = document.createElement("tr");
+    [m.replace("-", " 年 ") + " 月", fmt(r.a), fmt(r.ai, 1), fmt(r.b), fmt(r.bi, 1)].forEach(v => {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+
+  const box = document.getElementById("chart"), tip = document.getElementById("tip");
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (n, attrs, parent) => { const e = document.createElementNS(NS, n); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
+  let svg;
+
+  function draw() {
+    if (svg) svg.remove();
+    const W = Math.max(300, box.clientWidth), narrow = W < 520;
+    const H = narrow ? 260 : 340, m = { t: 14, r: narrow ? 74 : 104, b: 30, l: 38 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const yMin = 70, yMax = 160;
+    const x = i => m.l + i / (rows.length - 1) * iw;
+    const y = v => m.t + (yMax - v) / (yMax - yMin) * ih;
+    svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "2025 年台積電與加權指數走勢，以 2 月 3 日為 100。年底台積電 147.2，加權指數 127.6。" });
+    box.insertBefore(svg, tip);
+
+    for (let v = 80; v <= 160; v += 20) {
+      if (v !== 100) el("line", { x1: m.l, x2: m.l + iw, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-width": 1 }, svg);
+      el("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = v;
+    }
+    el("line", { x1: m.l, x2: m.l + iw, y1: y(100), y2: y(100), stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
+    el("text", { x: m.l + 6, y: y(100) + 16 }, svg).textContent = "起點 100";
+
+    let last = "";
+    rows.forEach((r, i) => {
+      const mo = r.d.slice(5, 7);
+      if (mo !== last) {
+        last = mo;
+        if (!narrow || +mo % 2 === 0) el("text", { x: x(i), y: H - 8, "text-anchor": "middle" }, svg).textContent = (+mo) + " 月";
+      }
+    });
+
+    const path = key => {
+      let d = "", pen = false;
+      rows.forEach((r, i) => { if (r[key] == null) { pen = false; return; } d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(r[key]).toFixed(1); pen = true; });
+      return d;
+    };
+    // 台積電少 2025-08-01，用前後兩天直接連起來
+    const ai = rows.map(r => r.ai); const gap = ai.indexOf(null);
+    const tsmcRows = rows.map((r, i) => ({ v: i === gap ? (ai[i - 1] + ai[i + 1]) / 2 : r.ai }));
+    let dA = ""; tsmcRows.forEach((r, i) => { dA += (i ? "L" : "M") + x(i).toFixed(1) + " " + y(r.v).toFixed(1); });
+    el("path", { d: path("bi"), fill: "none", stroke: "var(--series-2)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    el("path", { d: dA, fill: "none", stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+
+    const end = rows[rows.length - 1], ex = x(rows.length - 1);
+    [["台積電", end.ai, "var(--series-1)"], ["加權指數", end.bi, "var(--series-2)"]].forEach(([n, v, c]) => {
+      el("circle", { cx: ex, cy: y(v), r: 4, fill: c, stroke: "var(--paper)", "stroke-width": 2 }, svg);
+      el("text", { x: ex + 10, y: y(v) - 3, class: "end" }, svg).textContent = n;
+      el("text", { x: ex + 10, y: y(v) + 13 }, svg).textContent = fmt(v, 1);
+    });
+
+    const cross = el("line", { y1: m.t, y2: m.t + ih, stroke: "var(--ink-2)", "stroke-width": 1, opacity: 0 }, svg);
+    const dotA = el("circle", { r: 5, fill: "var(--series-1)", stroke: "var(--paper)", "stroke-width": 2, opacity: 0 }, svg);
+    const dotB = el("circle", { r: 5, fill: "var(--series-2)", stroke: "var(--paper)", "stroke-width": 2, opacity: 0 }, svg);
+    const hit = el("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent", tabindex: 0, "aria-label": "用左右方向鍵逐日查看" }, svg);
+    let cur = rows.length - 1;
+
+    function show(i) {
+      cur = Math.max(0, Math.min(rows.length - 1, i));
+      const r = rows[cur], px = x(cur);
+      cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("opacity", 1);
+      dotB.setAttribute("cx", px); dotB.setAttribute("cy", y(r.bi)); dotB.setAttribute("opacity", 1);
+      if (r.ai != null) { dotA.setAttribute("cx", px); dotA.setAttribute("cy", y(r.ai)); dotA.setAttribute("opacity", 1); } else dotA.setAttribute("opacity", 0);
+      tip.innerHTML = "";
+      const b = document.createElement("b"); b.textContent = r.d; tip.appendChild(b);
+      [["台積電", r.a, r.ai, "var(--series-1)"], ["加權指數", r.b, r.bi, "var(--series-2)"]].forEach(([n, raw, idx, c]) => {
+        const row = document.createElement("div"); row.className = "row";
+        const sw = document.createElement("i"); sw.style.background = c; row.appendChild(sw);
+        row.appendChild(document.createTextNode(raw == null ? `${n}　這天沒有資料` : `${n}　${fmt(raw)}（${fmt(idx, 1)}）`));
+        tip.appendChild(row);
+      });
+      tip.style.opacity = 1;
+      const tw = tip.offsetWidth, scale = box.clientWidth / W;
+      let left = px * scale + 14; if (left + tw > box.clientWidth) left = px * scale - tw - 14;
+      tip.style.transform = `translate(${Math.max(0, left)}px, ${m.t * scale}px)`;
+    }
+    function hide() { [cross, dotA, dotB].forEach(e => e.setAttribute("opacity", 0)); tip.style.opacity = 0; }
+    const idxAt = ev => { const rc = svg.getBoundingClientRect(); const px = (ev.clientX - rc.left) * (W / rc.width); return Math.round((px - m.l) / iw * (rows.length - 1)); };
+    hit.addEventListener("pointermove", ev => show(idxAt(ev)));
+    hit.addEventListener("pointerdown", ev => show(idxAt(ev)));
+    hit.addEventListener("pointerleave", hide);
+    hit.addEventListener("focus", () => show(cur));
+    hit.addEventListener("blur", hide);
+    hit.addEventListener("keydown", ev => {
+      if (ev.key === "ArrowRight") { show(cur + 1); ev.preventDefault(); }
+      if (ev.key === "ArrowLeft") { show(cur - 1); ev.preventDefault(); }
+      if (ev.key === "Escape") hide();
+    });
+  }
+  draw();
+  let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(draw, 120); });
+})();
+</script>
+</body>
+</html>
