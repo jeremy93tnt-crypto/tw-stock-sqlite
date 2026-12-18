@@ -2,7 +2,7 @@
 
 用 Python 下載台積電（2330.TW）與台灣加權指數（^TWII）的每日股價，經 pandas 清理後，存進一個有主鍵、外鍵和檢查條件的 SQLite 資料庫。
 
-專案介紹頁：[index.html](index.html)（下載後用瀏覽器打開，可看走勢圖與資料表設計）
+專案介紹頁：https://jeremy93tnt-crypto.github.io/tw-stock-sqlite/ （走勢圖、資料表設計與資料庫擋下錯誤資料的實例）
 
 ## 做了什麼
 
